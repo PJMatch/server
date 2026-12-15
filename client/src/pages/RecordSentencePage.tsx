@@ -14,7 +14,9 @@ import {
 import { useSentences } from "../hooks/useSentences";
 import {
   SentenceSelectorCard,
-  SentenceBanner
+  SentenceBanner,
+  CUSTOM_SENTENCE,
+  type SentenceSelection
 } from "../components/record/SentenceSelectorCard";
 import {
   VideoViewport,
@@ -42,9 +44,15 @@ export default function RecordSentencePage() {
     isLoading: isLoadingSentences,
     error: sentencesError
   } = useSentences();
-  const [selectedSentenceId, setSelectedSentenceId] = useState<number | null>(null);
-  const selectedSentenceData =
-    sentences.find((s) => s.id === selectedSentenceId) ?? sentences[0] ?? null;
+  const [selectedSentenceId, setSelectedSentenceId] = useState<SentenceSelection | null>(null);
+  const isCustomSentence = selectedSentenceId === CUSTOM_SENTENCE;
+  // Raw text of the user's own sentence; kept here so it survives switching sentences
+  const [customText, setCustomText] = useState<string>("");
+  const [customGlossesText, setCustomGlossesText] = useState<string>("");
+  // Dataset sentence currently in use; null when the user picked their own sentence
+  const selectedSentenceData = isCustomSentence
+    ? null
+    : sentences.find((s) => s.id === selectedSentenceId) ?? sentences[0] ?? null;
   const selectedSentence = selectedSentenceData?.text ?? "";
   const currentGlosses = selectedSentenceData?.glosses ?? NO_GLOSSES;
 
@@ -74,8 +82,8 @@ export default function RecordSentencePage() {
 
   const isExpanded = status !== 'IDLE';
 
-  const handleSentenceChange = (sentenceId: number) => {
-    setSelectedSentenceId(sentenceId);
+  const handleSentenceChange = (selection: SentenceSelection) => {
+    setSelectedSentenceId(selection);
     setIsSubmitted(false);
     setSubmitError(null);
   };
@@ -498,11 +506,15 @@ export default function RecordSentencePage() {
     >
       <SentenceSelectorCard
         sentences={sentences}
-        selectedSentenceId={selectedSentenceData?.id ?? null}
+        selectedSentenceId={isCustomSentence ? CUSTOM_SENTENCE : selectedSentenceData?.id ?? null}
         onSentenceChange={handleSentenceChange}
         isExpanded={isExpanded}
         isLoading={isLoadingSentences}
         error={sentencesError}
+        customText={customText}
+        onCustomTextChange={setCustomText}
+        customGlossesText={customGlossesText}
+        onCustomGlossesTextChange={setCustomGlossesText}
       />
 
       <div className="flex-1 min-h-0 flex flex-col items-center justify-start w-full transition-all duration-500 ease-in-out">

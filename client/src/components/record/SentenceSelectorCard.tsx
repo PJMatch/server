@@ -1,13 +1,23 @@
-import { Card, Select } from "../ui";
+import { Card, Input, Select } from "../ui";
 import type { Sentence } from "../../hooks/useSentences";
+
+/** Value of the "own sentence" option, typed in by the user instead of picked from the dataset. */
+export const CUSTOM_SENTENCE = "custom";
+
+/** A dataset sentence id, or the user's own sentence. */
+export type SentenceSelection = number | typeof CUSTOM_SENTENCE;
 
 interface SentenceSelectorCardProps {
   sentences: Sentence[];
-  selectedSentenceId: number | null;
-  onSentenceChange: (sentenceId: number) => void;
+  selectedSentenceId: SentenceSelection | null;
+  onSentenceChange: (selection: SentenceSelection) => void;
   isExpanded: boolean;
   isLoading: boolean;
   error: string | null;
+  customText: string;
+  onCustomTextChange: (text: string) => void;
+  customGlossesText: string;
+  onCustomGlossesTextChange: (text: string) => void;
 }
 
 export function SentenceSelectorCard({
@@ -16,12 +26,19 @@ export function SentenceSelectorCard({
   onSentenceChange,
   isExpanded,
   isLoading,
-  error
+  error,
+  customText,
+  onCustomTextChange,
+  customGlossesText,
+  onCustomGlossesTextChange
 }: SentenceSelectorCardProps) {
-  const options = sentences.map((sentence) => ({
-    value: String(sentence.id),
-    label: `${sentence.id}. ${sentence.text}`
-  }));
+  const options = [
+    { value: CUSTOM_SENTENCE, label: "✎ Własne zdanie" },
+    ...sentences.map((sentence) => ({
+      value: String(sentence.id),
+      label: `${sentence.id}. ${sentence.text}`
+    }))
+  ];
 
   return (
     <div
@@ -41,9 +58,10 @@ export function SentenceSelectorCard({
             label="Zdanie do zamigania"
             value={selectedSentenceId !== null ? String(selectedSentenceId) : ""}
             onChange={(e) => {
-              onSentenceChange(Number(e.target.value));
+              const value = e.target.value;
+              onSentenceChange(value === CUSTOM_SENTENCE ? CUSTOM_SENTENCE : Number(value));
             }}
-            disabled={isExpanded || isLoading || sentences.length === 0}
+            disabled={isExpanded || isLoading}
             placeholder={
               selectedSentenceId !== null
                 ? undefined
@@ -54,6 +72,27 @@ export function SentenceSelectorCard({
             error={error ?? undefined}
             options={options}
           />
+
+          {selectedSentenceId === CUSTOM_SENTENCE && (
+            <>
+              <Input
+                id="custom-sentence-text"
+                label="Zdanie"
+                placeholder="np. Dlaczego wczoraj nie byłeś w szkole?"
+                value={customText}
+                onChange={(e) => onCustomTextChange(e.target.value)}
+                disabled={isExpanded}
+              />
+              <Input
+                id="custom-sentence-glosses"
+                label="Glosy (oddzielone przecinkami)"
+                placeholder="np. WCZORAJ, SZKOŁA, NIE-BYŁO, DLACZEGO"
+                value={customGlossesText}
+                onChange={(e) => onCustomGlossesTextChange(e.target.value)}
+                disabled={isExpanded}
+              />
+            </>
+          )}
         </div>
       </Card>
     </div>

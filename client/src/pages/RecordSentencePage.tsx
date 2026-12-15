@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Button, Card } from "../components/ui";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +12,7 @@ import {
   type QualityMetrics
 } from "../services/mediapipe";
 import { useSentences } from "../hooks/useSentences";
+import { parseGlosses } from "../utils/glosses";
 import {
   SentenceSelectorCard,
   SentenceBanner,
@@ -33,6 +34,10 @@ export default function RecordSentencePage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const abortSignalRef = useRef<{ aborted: boolean }>({ aborted: false });
+  // Sentence number of the user's own sentence for the current recording: the Unix time in
+  // milliseconds when recording started. Set once per recording, so re-sending keeps it.
+  // Dataset sentences are numbered up to ~500, so a number > 10^12 marks an own sentence.
+  const customSentenceNumberRef = useRef<number | null>(null);
   const extractedKeypointsRef = useRef<FrameKeypoints[] | null>(null);
   const rawKeypointsRef = useRef<FrameKeypoints[] | null>(null);
   const showSkeletonRef = useRef<boolean>(true);
@@ -49,12 +54,25 @@ export default function RecordSentencePage() {
   // Raw text of the user's own sentence; kept here so it survives switching sentences
   const [customText, setCustomText] = useState<string>("");
   const [customGlossesText, setCustomGlossesText] = useState<string>("");
+  // Memoized so the list stays the same object until the typed text changes
+  const customGlosses = useMemo(() => parseGlosses(customGlossesText), [customGlossesText]);
   // Dataset sentence currently in use; null when the user picked their own sentence
   const selectedSentenceData = isCustomSentence
     ? null
     : sentences.find((s) => s.id === selectedSentenceId) ?? sentences[0] ?? null;
-  const selectedSentence = selectedSentenceData?.text ?? "";
-  const currentGlosses = selectedSentenceData?.glosses ?? NO_GLOSSES;
+  // Active sentence: the text and glosses the rest of the page uses (banner, timeline,
+  // upload), taken from the dataset or from the user's own input
+  const selectedSentence = isCustomSentence
+    ? customText.replace(/\s+/g, " ").trim()
+    : selectedSentenceData?.text ?? "";
+  const currentGlosses = isCustomSentence
+    ? customGlosses
+    : selectedSentenceData?.glosses ?? NO_GLOSSES;
+  const canStartRecording = selectedSentence !== "" && currentGlosses.length > 0;
+
+  /** Number in "sentence_<number>": the dataset id, or the recording's timestamp for an own sentence. */
+  const getSentenceNumber = () =>
+    isCustomSentence ? customSentenceNumberRef.current : selectedSentenceData?.id;
 
   const [status, setStatus] = useState<RecordingStatus>('IDLE');
   const [countdown, setCountdown] = useState<number>(3);
@@ -216,7 +234,8 @@ export default function RecordSentencePage() {
   });
 
   const handleStartRecordingClick = () => {
-    if (!selectedSentenceData) return;
+    if (!canStartRecording) return;
+    customSentenceNumberRef.current = isCustomSentence ? Date.now() : null;
     setCountdown(3);
     setStatus('COUNTDOWN');
   };
@@ -408,10 +427,10 @@ export default function RecordSentencePage() {
       const height = videoRef.current?.videoHeight || 1080;
 
       const payload = {
-        sign_slug: `sentence_${selectedSentenceData?.id}`,
+        sign_slug: isCustomSentence ? 'sentence_custom' : `sentence_${getSentenceNumber()}`,
         recorded_correctly: qualityMetrics?.status !== 'NEEDS_IMPROVEMENT',
         person_id: String(user?.id || user?.username || 'user'),
-        sentence_id: `sentence_${selectedSentenceData?.id}`,
+        sentence_id: `sentence_${getSentenceNumber()}`,
         recording_date: new Date().toISOString(),
         sentence: selectedSentence,
         glosses: formattedGlosses,
@@ -481,7 +500,7 @@ export default function RecordSentencePage() {
     const blob = new Blob([jsonStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const sentenceId = selectedSentenceData?.id;
+    const sentenceId = getSentenceNumber();
     a.href = url;
     a.download = `pjm_sentence_${sentenceId}.json`;
     document.body.appendChild(a);
@@ -592,7 +611,7 @@ export default function RecordSentencePage() {
               variant="primary"
               size="md"
               onClick={handleStartRecordingClick}
-              disabled={!selectedSentenceData}
+              disabled={!canStartRecording}
             >
               Rozpocznij nagrywanie
             </Button>

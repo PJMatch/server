@@ -93,10 +93,24 @@ export function QualityMetricsCard({
               </div>
 
               <span
-                className="flex-shrink-0 text-[10px] sm:text-[11px] font-black text-blue-900 text-center tracking-tight leading-tight mt-1.5 max-w-[64px] truncate"
+                className="flex-shrink-0 flex items-center justify-center gap-0.5 max-w-full mt-1.5 text-[10px] sm:text-[11px] font-black text-blue-900 tracking-tight leading-tight cursor-help"
                 title={item.fullLabel}
               >
-                {item.label}
+                <span className="truncate">{item.label}</span>
+                {/* "i" in a circle: hints that hovering shows the full description */}
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="w-3 h-3 flex-shrink-0 text-blue-900/50"
+                  aria-hidden="true"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z"
+                    clipRule="evenodd"
+                  />
+                </svg>
               </span>
             </div>
           ))}

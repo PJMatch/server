@@ -1,17 +1,28 @@
 import { Card, Select } from "../ui";
-import { SENTENCE_OPTIONS } from "../../constants/sentences";
+import type { Sentence } from "../../hooks/useSentences";
 
 interface SentenceSelectorCardProps {
-  selectedSentence: string;
-  onSentenceChange: (sentence: string) => void;
+  sentences: Sentence[];
+  selectedSentenceId: number | null;
+  onSentenceChange: (sentenceId: number) => void;
   isExpanded: boolean;
+  isLoading: boolean;
+  error: string | null;
 }
 
 export function SentenceSelectorCard({
-  selectedSentence,
+  sentences,
+  selectedSentenceId,
   onSentenceChange,
-  isExpanded
+  isExpanded,
+  isLoading,
+  error
 }: SentenceSelectorCardProps) {
+  const options = sentences.map((sentence) => ({
+    value: String(sentence.id),
+    label: `${sentence.id}. ${sentence.text}`
+  }));
+
   return (
     <div
       className={`transition-all duration-500 ease-in-out flex-shrink-0 ${
@@ -28,12 +39,20 @@ export function SentenceSelectorCard({
 
           <Select
             label="Zdanie do zamigania"
-            value={selectedSentence}
+            value={selectedSentenceId !== null ? String(selectedSentenceId) : ""}
             onChange={(e) => {
-              onSentenceChange(e.target.value);
+              onSentenceChange(Number(e.target.value));
             }}
-            disabled={isExpanded}
-            options={SENTENCE_OPTIONS}
+            disabled={isExpanded || isLoading || sentences.length === 0}
+            placeholder={
+              selectedSentenceId !== null
+                ? undefined
+                : isLoading
+                  ? "Ładowanie zdań..."
+                  : "Brak dostępnych zdań"
+            }
+            error={error ?? undefined}
+            options={options}
           />
         </div>
       </Card>

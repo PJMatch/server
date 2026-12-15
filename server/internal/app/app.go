@@ -161,6 +161,7 @@ func (a *App) setupRoutes() {
 	storage := services.NewStorageService(getEnv("STORAGE_DIR", "storage"))
 
 	handlers.NewSignHandler(services.NewSignService(signRepo)).RegisterRoutes(api)
+	handlers.NewSentenceHandler(services.NewSentenceService(repositories.NewSentenceRepository(a.DB))).RegisterRoutes(api)
 	handlers.NewSkeletonHandler(services.NewSkeletonService(skeletonRepo, signRepo, storage)).RegisterRoutes(api, requireAuth)
 	handlers.NewProgressHandler(services.NewProgressService(progressRepo, signRepo)).RegisterRoutes(api, requireAuth)
 }

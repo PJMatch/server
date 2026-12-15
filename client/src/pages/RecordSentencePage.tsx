@@ -11,11 +11,7 @@ import {
   type ExtractionProgress,
   type QualityMetrics
 } from "../services/mediapipe";
-import {
-  SENTENCES,
-  SENTENCE_GLOSS_LIST,
-  GLOSSES
-} from "../constants/sentences";
+import { useSentences } from "../hooks/useSentences";
 import {
   SentenceSelectorCard,
   SentenceBanner
@@ -29,6 +25,8 @@ import { QualityMetricsCard } from "../components/record/QualityMetricsCard";
 import { useCameraRecorder } from "../hooks/useCameraRecorder";
 import { useVideoSync } from "../hooks/useVideoSync";
 
+const NO_GLOSSES: string[] = [];
+
 export default function RecordSentencePage() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -39,9 +37,16 @@ export default function RecordSentencePage() {
   const trimStartRef = useRef<number>(0);
   const trimEndRef = useRef<number>(0);
 
-  const [selectedSentence, setSelectedSentence] = useState<string>(SENTENCES[0]);
-  const selectedSentenceIdx = SENTENCES.indexOf(selectedSentence);
-  const currentGlosses = SENTENCE_GLOSS_LIST[selectedSentenceIdx] || [];
+  const {
+    sentences,
+    isLoading: isLoadingSentences,
+    error: sentencesError
+  } = useSentences();
+  const [selectedSentenceId, setSelectedSentenceId] = useState<number | null>(null);
+  const selectedSentenceData =
+    sentences.find((s) => s.id === selectedSentenceId) ?? sentences[0] ?? null;
+  const selectedSentence = selectedSentenceData?.text ?? "";
+  const currentGlosses = selectedSentenceData?.glosses ?? NO_GLOSSES;
 
   const [status, setStatus] = useState<RecordingStatus>('IDLE');
   const [countdown, setCountdown] = useState<number>(3);
@@ -69,8 +74,8 @@ export default function RecordSentencePage() {
 
   const isExpanded = status !== 'IDLE';
 
-  const handleSentenceChange = (sentence: string) => {
-    setSelectedSentence(sentence);
+  const handleSentenceChange = (sentenceId: number) => {
+    setSelectedSentenceId(sentenceId);
     setIsSubmitted(false);
     setSubmitError(null);
   };
@@ -203,6 +208,7 @@ export default function RecordSentencePage() {
   });
 
   const handleStartRecordingClick = () => {
+    if (!selectedSentenceData) return;
     setCountdown(3);
     setStatus('COUNTDOWN');
   };
@@ -394,10 +400,10 @@ export default function RecordSentencePage() {
       const height = videoRef.current?.videoHeight || 1080;
 
       const payload = {
-        sign_slug: `sentence_${selectedSentenceIdx + 1}`,
+        sign_slug: `sentence_${selectedSentenceData?.id}`,
         recorded_correctly: qualityMetrics?.status !== 'NEEDS_IMPROVEMENT',
         person_id: String(user?.id || user?.username || 'user'),
-        sentence_id: `sentence_${selectedSentenceIdx + 1}`,
+        sentence_id: `sentence_${selectedSentenceData?.id}`,
         recording_date: new Date().toISOString(),
         sentence: selectedSentence,
         glosses: formattedGlosses,
@@ -467,7 +473,7 @@ export default function RecordSentencePage() {
     const blob = new Blob([jsonStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    const sentenceId = selectedSentenceIdx + 1;
+    const sentenceId = selectedSentenceData?.id;
     a.href = url;
     a.download = `pjm_sentence_${sentenceId}.json`;
     document.body.appendChild(a);
@@ -491,15 +497,18 @@ export default function RecordSentencePage() {
       }`}
     >
       <SentenceSelectorCard
-        selectedSentence={selectedSentence}
+        sentences={sentences}
+        selectedSentenceId={selectedSentenceData?.id ?? null}
         onSentenceChange={handleSentenceChange}
         isExpanded={isExpanded}
+        isLoading={isLoadingSentences}
+        error={sentencesError}
       />
 
       <div className="flex-1 min-h-0 flex flex-col items-center justify-start w-full transition-all duration-500 ease-in-out">
         <SentenceBanner
           selectedSentence={selectedSentence}
-          glossesText={GLOSSES[selectedSentenceIdx]}
+          glossesText={currentGlosses.join(" - ")}
           isExpanded={isExpanded}
         />
 
@@ -571,6 +580,7 @@ export default function RecordSentencePage() {
               variant="primary"
               size="md"
               onClick={handleStartRecordingClick}
+              disabled={!selectedSentenceData}
             >
               Rozpocznij nagrywanie
             </Button>

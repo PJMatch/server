@@ -1,0 +1,148 @@
+<title>PJMatch API dla Androida</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+  /* Layout: one short reading column; each endpoint is a block with method, path, explanation and field list */
+  :root {
+    --bg: #f7f8fb;
+    --surface: #ffffff;
+    --fg: #16203a;
+    --muted: #5a6582;
+    --line: #dde2ee;
+    --accent: #1e3a8a;
+    --code-bg: #eef1f8;
+    --post: #b45309;
+    --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+    --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1424; --surface: #151c30; --fg: #e3e8f5; --muted: #9aa5c2; --line: #27304a;
+      --accent: #93acf5; --code-bg: #1b2440; --post: #f2b35b;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1424; --surface: #151c30; --fg: #e3e8f5; --muted: #9aa5c2; --line: #27304a;
+    --accent: #93acf5; --code-bg: #1b2440; --post: #f2b35b;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding-block: 40px 72px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: grid;
+    gap: 28px;
+  }
+  main > * { margin: 0; min-width: 0; }
+
+  header { display: grid; gap: 10px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 13px; color: var(--accent); }
+  h1 {
+    font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 5vw, 38px);
+    line-height: 1.15; margin: 0; text-wrap: balance;
+  }
+  .lede { color: var(--muted); font-size: 17px; margin: 0; }
+
+  h2 { font-family: var(--font-display); font-weight: 700; font-size: 21px; margin: 0; }
+  p { margin: 0; }
+  ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+
+  code {
+    font-family: var(--font-mono); font-size: 0.88em;
+    background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+  }
+
+  .endpoint {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; display: grid; gap: 12px;
+  }
+  .endpoint-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+  .method { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--post); }
+  .path { font-family: var(--font-mono); font-size: 16px; font-weight: 500; overflow-wrap: anywhere; }
+
+  dl.fields { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 15px; }
+  dl.fields dt { font-family: var(--font-mono); font-size: 14px; }
+  dl.fields dd { margin: 0; color: var(--muted); }
+  .label {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--muted); font-weight: 600;
+  }
+  .flow { display: grid; gap: 12px; }
+  .flow ol { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; }
+</style>
+
+<main>
+  <header>
+    <span class="eyebrow">PJMatch · /api/v1</span>
+    <h1>Logowanie w aplikacji mobilnej</h1>
+    <p class="lede">Aplikacja używa tego samego serwera i tych samych kont co strona internetowa. Wszystkie adresy są względem <code>https://&lt;domena&gt;/api/v1</code>. Zapytania i odpowiedzi są w formacie JSON.</p>
+  </header>
+
+  <section class="endpoint">
+    <div class="endpoint-head"><span class="method">POST</span><span class="path">/auth/login/app</span></div>
+    <p>Logowanie loginem i hasłem. Aplikacja używa tej wersji, a nie <code>/auth/login/web</code>, która jest przeznaczona dla przeglądarki.</p>
+    <span class="label">Wysyłasz</span>
+    <dl class="fields">
+      <dt>username</dt><dd>login</dd>
+      <dt>password</dt><dd>hasło</dd>
+    </dl>
+    <span class="label">Dostajesz (200)</span>
+    <dl class="fields">
+      <dt>access_token</dt><dd>token do zapytań wymagających logowania, ważny 15 minut</dd>
+      <dt>refresh_token</dt><dd>token do odnowienia sesji, ważny 7 dni</dd>
+      <dt>token_type</dt><dd>zawsze <code>Bearer</code></dd>
+      <dt>expires_in</dt><dd>czas ważności access tokena w sekundach (900)</dd>
+      <dt>user</dt><dd>dane użytkownika: <code>id</code>, <code>username</code>, <code>role</code>, <code>created_at</code></dd>
+    </dl>
+    <p>Błędy: <code>401</code> zły login lub hasło, <code>400</code> brak pola, <code>429</code> za dużo prób (odczekaj czas z nagłówka <code>Retry-After</code>).</p>
+  </section>
+
+  <section class="endpoint">
+    <div class="endpoint-head"><span class="method">POST</span><span class="path">/auth/refresh-token</span></div>
+    <p>Odnowienie sesji, gdy access token wygasł. Nie wymaga ponownego podania hasła.</p>
+    <span class="label">Wysyłasz</span>
+    <dl class="fields">
+      <dt>refresh_token</dt><dd>refresh token z logowania lub z poprzedniego odświeżenia</dd>
+    </dl>
+    <span class="label">Dostajesz (200)</span>
+    <p>To samo co przy logowaniu: <strong>nowy</strong> access token i <strong>nowy</strong> refresh token. Zapisz oba w miejsce starych.</p>
+    <p>Błędy: <code>401</code> refresh token wygasł lub jest nieważny. Użytkownik musi wtedy zalogować się ponownie.</p>
+  </section>
+
+  <section class="endpoint">
+    <div class="endpoint-head"><span class="method">POST</span><span class="path">/auth/register</span></div>
+    <p>Założenie nowego konta. Nie loguje automatycznie: po rejestracji wywołaj <code>/auth/login/app</code>.</p>
+    <span class="label">Wysyłasz</span>
+    <dl class="fields">
+      <dt>username</dt><dd>3–50 znaków</dd>
+      <dt>password</dt><dd>8–72 znaki</dd>
+    </dl>
+    <p>Dostajesz (201) dane użytkownika. Błędy: <code>409</code> login zajęty, <code>400</code> niepoprawna długość loginu lub hasła, <code>429</code> za dużo prób.</p>
+  </section>
+
+  <section class="flow">
+    <h2>Jak to działa razem</h2>
+    <ol>
+      <li>Użytkownik loguje się przez <code>/auth/login/app</code>. Aplikacja zapisuje oba tokeny w bezpiecznym miejscu na telefonie.</li>
+      <li>Do każdego zapytania, które wymaga logowania, aplikacja dodaje nagłówek <code>Authorization: Bearer &lt;access_token&gt;</code>.</li>
+      <li>Po 15 minutach access token wygasa i serwer odpowiada <code>401</code>. Aplikacja wysyła wtedy refresh token na <code>/auth/refresh-token</code>, zapisuje nowe tokeny i powtarza zapytanie.</li>
+      <li>Jeśli użytkownik nie korzystał z aplikacji przez 7 dni, refresh token też wygasa i trzeba zalogować się ponownie.</li>
+      <li>Wylogowanie polega na usunięciu tokenów z telefonu. Serwer nie ma osobnego endpointu do wylogowania.</li>
+    </ol>
+    <p>Każdy błąd zwraca treść w postaci <code>{"error": "opis"}</code>. Opis jest po angielsku i przeznaczony dla programisty, więc użytkownikowi lepiej pokazać własny komunikat dobrany do kodu statusu.</p>
+  </section>
+</main>

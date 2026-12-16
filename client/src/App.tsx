@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import RecordSentencePage from './pages/RecordSentencePage';
 import ComponentsPage from './pages/ComponentsPage';
+import GuidePage from './pages/GuidePage';
 import RecoverAccountPage from './pages/RecoverAccountPage';
 import RecoveryKeysPage from './pages/RecoveryKeysPage';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -32,6 +33,7 @@ export default function App() {
                   <Route path="/logowanie" element={<LoginPage />} />
                   <Route path="/rejestracja" element={<RegisterPage />} />
                   <Route path="/komponenty" element={<ComponentsPage />} />
+                  <Route path="/poradnik" element={<GuidePage />} />
                   <Route path="/odzyskiwanie" element={<RecoverAccountPage />} />
                   <Route
                     path="/klucze"

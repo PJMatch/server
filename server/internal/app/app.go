@@ -32,6 +32,10 @@ type App struct {
 	DB     *gorm.DB
 	JWT    *utils.JWTManager
 	port   string
+	// storageDir holds uploaded files (skeletons)
+	storageDir string
+	// videosDir holds the sign reference videos, named <sign number>.mp4
+	videosDir string
 }
 
 func New() (*App, error) {
@@ -78,6 +82,13 @@ func New() (*App, error) {
 		DB:     db,
 		JWT:    utils.NewJWTManager(accessSecret, refreshSecret),
 		port:   getEnv("PORT", "8080"),
+	}
+	a.storageDir = getEnv("STORAGE_DIR", "storage")
+	a.videosDir = getEnv("VIDEOS_DIR", filepath.Join(a.storageDir, "mobile_ref_vids"))
+	if info, err := os.Stat(a.videosDir); err != nil || !info.IsDir() {
+		log.Printf("[Videos Warning] reference videos directory %q not found, sign videos will be unavailable", a.videosDir)
+	} else {
+		log.Printf("[Videos] serving sign reference videos from %q", a.videosDir)
 	}
 	a.setupMiddleware()
 	a.setupRoutes()
@@ -159,7 +170,7 @@ func (a *App) setupRoutes() {
 	signRepo := repositories.NewSignRepository(a.DB)
 	skeletonRepo := repositories.NewSkeletonRepository(a.DB)
 	progressRepo := repositories.NewProgressRepository(a.DB)
-	storage := services.NewStorageService(getEnv("STORAGE_DIR", "storage"))
+	storage := services.NewStorageService(a.storageDir)
 
 	handlers.NewSignHandler(services.NewSignService(signRepo)).RegisterRoutes(api)
 	handlers.NewSentenceHandler(services.NewSentenceService(repositories.NewSentenceRepository(a.DB))).RegisterRoutes(api)

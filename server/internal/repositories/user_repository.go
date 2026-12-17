@@ -24,12 +24,13 @@ type CredentialsUpdate struct {
 }
 
 type UserRepository interface {
-	Create(ctx context.Context, user *models.User, recoveryKeyHashes []string) error
+	Create(ctx context.Context, user *models.User, recoveryKeyHashes []string, securityAnswers []models.UserSecurityAnswer) error
 	FindByUsername(ctx context.Context, username string) (*models.User, error)
 	FindByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	RecoverCredentials(ctx context.Context, userID uuid.UUID, recoveryKeyHash string, update CredentialsUpdate) (*models.User, error)
 	ReplaceRecoveryKeys(ctx context.Context, userID uuid.UUID, recoveryKeyHashes []string) error
 	CountUnusedRecoveryKeys(ctx context.Context, userID uuid.UUID) (int, error)
+	ListSecurityAnswers(ctx context.Context, userID uuid.UUID) ([]models.UserSecurityAnswer, error)
 }
 
 type userRepository struct {
@@ -40,12 +41,15 @@ func NewUserRepository(db *gorm.DB) UserRepository {
 	return &userRepository{db: db}
 }
 
-func (r *userRepository) Create(ctx context.Context, user *models.User, recoveryKeyHashes []string) error {
+func (r *userRepository) Create(ctx context.Context, user *models.User, recoveryKeyHashes []string, securityAnswers []models.UserSecurityAnswer) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(user).Error; err != nil {
 			return err
 		}
-		return insertRecoveryKeys(tx, user.ID, recoveryKeyHashes)
+		if err := insertRecoveryKeys(tx, user.ID, recoveryKeyHashes); err != nil {
+			return err
+		}
+		return insertSecurityAnswers(tx, user.ID, securityAnswers)
 	})
 	if isUniqueViolation(err) {
 		return ErrUsernameTaken
@@ -116,6 +120,15 @@ func (r *userRepository) CountUnusedRecoveryKeys(ctx context.Context, userID uui
 	return int(count), err
 }
 
+func (r *userRepository) ListSecurityAnswers(ctx context.Context, userID uuid.UUID) ([]models.UserSecurityAnswer, error) {
+	var answers []models.UserSecurityAnswer
+	err := r.db.WithContext(ctx).
+		Where("user_id = ?", userID).
+		Order("question_id asc").
+		Find(&answers).Error
+	return answers, err
+}
+
 func (r *userRepository) findOne(ctx context.Context, db *gorm.DB, query string, arg any) (*models.User, error) {
 	var user models.User
 	err := db.WithContext(ctx).Where(query, arg).First(&user).Error
@@ -137,6 +150,16 @@ func insertRecoveryKeys(tx *gorm.DB, userID uuid.UUID, hashes []string) error {
 		keys[i] = models.RecoveryKey{UserID: userID, KeyHash: hash}
 	}
 	return tx.Omit("User").Create(&keys).Error
+}
+
+func insertSecurityAnswers(tx *gorm.DB, userID uuid.UUID, answers []models.UserSecurityAnswer) error {
+	if len(answers) == 0 {
+		return nil
+	}
+	for i := range answers {
+		answers[i].UserID = userID
+	}
+	return tx.Omit("User").Create(&answers).Error
 }
 
 func isUniqueViolation(err error) bool {

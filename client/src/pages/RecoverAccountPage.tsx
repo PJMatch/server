@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { recoverAccount, type RecoverAccountRequest } from '../services/recoveryService';
+import { fetchUserSecurityQuestions, type SecurityQuestion } from '../services/securityQuestions';
+import SecurityQuestionsFields, { type SecurityQuestionChoice } from '../components/auth/SecurityQuestionsFields';
 import { Button, Card, Input } from '../components/ui';
 
 export default function RecoverAccountPage() {
@@ -12,16 +14,42 @@ export default function RecoverAccountPage() {
   const [newUsername, setNewUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [questions, setQuestions] = useState<SecurityQuestion[]>([]);
+  const [answers, setAnswers] = useState<SecurityQuestionChoice[]>([]);
 
   const [usernameError, setUsernameError] = useState('');
   const [recoveryKeyError, setRecoveryKeyError] = useState('');
   const [newUsernameError, setNewUsernameError] = useState('');
   const [newPasswordError, setNewPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
+  const [answerErrors, setAnswerErrors] = useState<string[]>([]);
   const [generalError, setGeneralError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   const [result, setResult] = useState<{ username: string; remaining: number } | null>(null);
+
+  useEffect(() => {
+    const trimmed = username.trim();
+    if (trimmed.length < 3) {
+      setQuestions([]);
+      setAnswers([]);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      fetchUserSecurityQuestions(trimmed)
+        .then((loaded) => {
+          setQuestions(loaded);
+          setAnswers(loaded.map((q) => ({ questionId: q.id, answer: '' })));
+        })
+        .catch(() => {
+          setQuestions([]);
+          setAnswers([]);
+        });
+    }, 400);
+
+    return () => window.clearTimeout(timer);
+  }, [username]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,6 +100,15 @@ export default function RecoverAccountPage() {
       valid = false;
     }
 
+    const nextAnswerErrors = questions.map((_, index) => {
+      if ((answers[index]?.answer ?? '').trim().length < 2) {
+        valid = false;
+        return 'Odpowiedź jest wymagana.';
+      }
+      return '';
+    });
+    setAnswerErrors(nextAnswerErrors);
+
     if (!valid) return;
 
     const request: RecoverAccountRequest = {
@@ -80,6 +117,12 @@ export default function RecoverAccountPage() {
     };
     if (trimmedNewUsername) request.new_username = trimmedNewUsername;
     if (newPassword) request.new_password = newPassword;
+    if (questions.length > 0) {
+      request.security_answers = answers.map((item, index) => ({
+        question_id: questions[index].id,
+        answer: item.answer.trim(),
+      }));
+    }
 
     setIsLoading(true);
     try {
@@ -88,7 +131,7 @@ export default function RecoverAccountPage() {
     } catch (err: unknown) {
       if (axios.isAxiosError(err)) {
         if (err.response?.status === 401) {
-          setGeneralError('Niepoprawny login lub klucz odzyskiwania.');
+          setGeneralError('Niepoprawny login, klucz odzyskiwania lub odpowiedzi na pytania.');
         } else if (err.response?.status === 409) {
           setNewUsernameError('Użytkownik o podanym loginie już istnieje.');
         } else if (err.response?.status === 400) {
@@ -135,7 +178,7 @@ export default function RecoverAccountPage() {
           Odzyskiwanie konta
         </h2>
         <p className="text-center text-sm font-medium text-blue-900/60 mb-6">
-          Użyj jednego z kluczy otrzymanych przy rejestracji, aby zmienić hasło lub login.
+          Potrzebujesz klucza odzyskiwania oraz odpowiedzi na pytania bezpieczeństwa.
         </p>
 
         {generalError && (
@@ -164,6 +207,17 @@ export default function RecoverAccountPage() {
             onChange={(e) => setRecoveryKey(e.target.value)}
             error={recoveryKeyError}
           />
+
+          {questions.length > 0 && (
+            <SecurityQuestionsFields
+              mode="answer"
+              questions={questions}
+              values={answers}
+              onChange={setAnswers}
+              errors={answerErrors}
+            />
+          )}
+
           <Input
             label="Nowe hasło"
             type="password"

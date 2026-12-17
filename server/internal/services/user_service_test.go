@@ -20,27 +20,41 @@ type memoryKey struct {
 }
 
 type memoryUserRepo struct {
-	users map[uuid.UUID]models.User
-	keys  map[uuid.UUID][]memoryKey
-	now   func() time.Time
+	users    map[uuid.UUID]models.User
+	keys     map[uuid.UUID][]memoryKey
+	answers  map[uuid.UUID][]models.UserSecurityAnswer
+	now      func() time.Time
 }
 
 func newMemoryUserRepo() *memoryUserRepo {
 	return &memoryUserRepo{
-		users: map[uuid.UUID]models.User{},
-		keys:  map[uuid.UUID][]memoryKey{},
-		now:   time.Now,
+		users:   map[uuid.UUID]models.User{},
+		keys:    map[uuid.UUID][]memoryKey{},
+		answers: map[uuid.UUID][]models.UserSecurityAnswer{},
+		now:     time.Now,
 	}
 }
 
-func (r *memoryUserRepo) Create(_ context.Context, user *models.User, hashes []string) error {
+func (r *memoryUserRepo) Create(_ context.Context, user *models.User, hashes []string, securityAnswers []models.UserSecurityAnswer) error {
 	if _, err := r.findByUsername(user.Username); err == nil {
 		return repositories.ErrUsernameTaken
 	}
 	user.ID = uuid.New()
 	r.users[user.ID] = *user
 	r.setKeys(user.ID, hashes)
+	copied := make([]models.UserSecurityAnswer, len(securityAnswers))
+	copy(copied, securityAnswers)
+	for i := range copied {
+		copied[i].UserID = user.ID
+	}
+	r.answers[user.ID] = copied
 	return nil
+}
+
+func (r *memoryUserRepo) ListSecurityAnswers(_ context.Context, userID uuid.UUID) ([]models.UserSecurityAnswer, error) {
+	out := make([]models.UserSecurityAnswer, len(r.answers[userID]))
+	copy(out, r.answers[userID])
+	return out, nil
 }
 
 func (r *memoryUserRepo) FindByUsername(_ context.Context, username string) (*models.User, error) {
@@ -427,11 +441,11 @@ func TestRegenerateRecoveryKeys(t *testing.T) {
 	ctx := context.Background()
 	user, oldKeys := register(t, svc, "jan", "secret123")
 
-	if _, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "wrongpass"); !errors.Is(err, ErrInvalidPassword) {
+	if _, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "wrongpass", nil); !errors.Is(err, ErrInvalidPassword) {
 		t.Errorf("expected ErrInvalidPassword, got %v", err)
 	}
 
-	newKeys, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "secret123")
+	newKeys, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "secret123", nil)
 	if err != nil {
 		t.Fatalf("regenerate: %v", err)
 	}
@@ -444,6 +458,92 @@ func TestRegenerateRecoveryKeys(t *testing.T) {
 	}
 	if _, _, err := svc.Recover(ctx, dto.RecoverRequest{Username: "jan", RecoveryKey: newKeys[0], NewPassword: "newsecret1"}); err != nil {
 		t.Errorf("new key should work: %v", err)
+	}
+}
+
+func sampleSecurityAnswers() []dto.SecurityAnswerInput {
+	return []dto.SecurityAnswerInput{
+		{QuestionID: "first_pet", Answer: "Burek"},
+		{QuestionID: "favorite_food", Answer: "Pierogi"},
+	}
+}
+
+func TestRegisterWithSecurityQuestions(t *testing.T) {
+	svc, _, repo := newTestServiceWithRepo()
+	user, _, err := svc.Register(context.Background(), dto.RegisterRequest{
+		Username:        "jan",
+		Password:        "secret123",
+		SecurityAnswers: sampleSecurityAnswers(),
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	stored, err := repo.ListSecurityAnswers(context.Background(), user.ID)
+	if err != nil || len(stored) != 2 {
+		t.Fatalf("expected 2 stored answers, got %d err=%v", len(stored), err)
+	}
+}
+
+func TestRecoverRequiresSecurityAnswers(t *testing.T) {
+	svc, _ := newTestService()
+	ctx := context.Background()
+	_, keys, err := svc.Register(ctx, dto.RegisterRequest{
+		Username:        "jan",
+		Password:        "secret123",
+		SecurityAnswers: sampleSecurityAnswers(),
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	if _, _, err := svc.Recover(ctx, dto.RecoverRequest{
+		Username:    "jan",
+		RecoveryKey: keys[0],
+		NewPassword: "newsecret1",
+	}); !errors.Is(err, ErrInvalidSecurityAnswers) {
+		t.Errorf("expected ErrInvalidSecurityAnswers, got %v", err)
+	}
+
+	if _, _, err := svc.Recover(ctx, dto.RecoverRequest{
+		Username:    "jan",
+		RecoveryKey: keys[0],
+		NewPassword: "newsecret1",
+		SecurityAnswers: []dto.SecurityAnswerInput{
+			{QuestionID: "first_pet", Answer: "zly"},
+			{QuestionID: "favorite_food", Answer: "Pierogi"},
+		},
+	}); !errors.Is(err, ErrInvalidSecurityAnswers) {
+		t.Errorf("expected ErrInvalidSecurityAnswers for wrong answer, got %v", err)
+	}
+
+	if _, _, err := svc.Recover(ctx, dto.RecoverRequest{
+		Username:        "jan",
+		RecoveryKey:     keys[0],
+		NewPassword:     "newsecret1",
+		SecurityAnswers: sampleSecurityAnswers(),
+	}); err != nil {
+		t.Fatalf("recover with correct answers: %v", err)
+	}
+}
+
+func TestRegenerateRequiresSecurityAnswers(t *testing.T) {
+	svc, _ := newTestService()
+	ctx := context.Background()
+	user, _, err := svc.Register(ctx, dto.RegisterRequest{
+		Username:        "jan",
+		Password:        "secret123",
+		SecurityAnswers: sampleSecurityAnswers(),
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+
+	if _, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "secret123", nil); !errors.Is(err, ErrInvalidSecurityAnswers) {
+		t.Errorf("expected ErrInvalidSecurityAnswers, got %v", err)
+	}
+
+	if _, err := svc.RegenerateRecoveryKeys(ctx, user.ID, "secret123", sampleSecurityAnswers()); err != nil {
+		t.Fatalf("regenerate with answers: %v", err)
 	}
 }
 

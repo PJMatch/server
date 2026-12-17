@@ -27,6 +27,9 @@ func (h *UserHandler) RegisterRoutes(rg *gin.RouterGroup, requireAuth, rateLimit
 	auth.POST("/login/app", rateLimit, h.LoginApp)
 	auth.POST("/refresh-token", h.RefreshToken)
 	auth.GET("/me", requireAuth, h.Me)
+	auth.GET("/security-questions", h.ListSecurityQuestions)
+	auth.GET("/security-questions/for-user", rateLimit, h.ListUserSecurityQuestions)
+	auth.GET("/me/security-questions", requireAuth, h.ListMySecurityQuestions)
 	auth.POST("/recover", rateLimit, h.Recover)
 	auth.POST("/recovery-keys", requireAuth, rateLimit, h.RegenerateRecoveryKeys)
 }
@@ -41,6 +44,10 @@ func (h *UserHandler) Register(c *gin.Context) {
 	user, keys, err := h.service.Register(c.Request.Context(), req)
 	if errors.Is(err, services.ErrUsernameTaken) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	if errors.Is(err, services.ErrInvalidSecurityQuestions) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if err != nil {
@@ -119,6 +126,40 @@ func (h *UserHandler) Me(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserDTO(*user))
 }
 
+func (h *UserHandler) ListSecurityQuestions(c *gin.Context) {
+	c.JSON(http.StatusOK, dto.SecurityQuestionsResponse{Questions: h.service.ListSecurityQuestionCatalog()})
+}
+
+func (h *UserHandler) ListUserSecurityQuestions(c *gin.Context) {
+	username := c.Query("username")
+	if username == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
+		return
+	}
+
+	questions, err := h.service.ListUserSecurityQuestions(c.Request.Context(), username)
+	if err != nil {
+		internalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.SecurityQuestionsResponse{Questions: questions})
+}
+
+func (h *UserHandler) ListMySecurityQuestions(c *gin.Context) {
+	userID, ok := middleware.GetUserID(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+
+	questions, err := h.service.ListMySecurityQuestions(c.Request.Context(), userID)
+	if err != nil {
+		internalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.SecurityQuestionsResponse{Questions: questions})
+}
+
 func (h *UserHandler) Recover(c *gin.Context) {
 	var req dto.RecoverRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -131,8 +172,8 @@ func (h *UserHandler) Recover(c *gin.Context) {
 	case errors.Is(err, services.ErrNothingToChange):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
-	case errors.Is(err, services.ErrInvalidRecoveryKey):
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrInvalidRecoveryKey), errors.Is(err, services.ErrInvalidSecurityAnswers):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": services.ErrInvalidRecoveryKey.Error()})
 		return
 	case errors.Is(err, services.ErrUsernameTaken):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -158,9 +199,9 @@ func (h *UserHandler) RegenerateRecoveryKeys(c *gin.Context) {
 		return
 	}
 
-	keys, err := h.service.RegenerateRecoveryKeys(c.Request.Context(), userID, req.Password)
+	keys, err := h.service.RegenerateRecoveryKeys(c.Request.Context(), userID, req.Password, req.SecurityAnswers)
 	switch {
-	case errors.Is(err, services.ErrInvalidPassword):
+	case errors.Is(err, services.ErrInvalidPassword), errors.Is(err, services.ErrInvalidSecurityAnswers):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	case errors.Is(err, services.ErrUserNotFound):

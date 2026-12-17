@@ -15,13 +15,15 @@ import (
 )
 
 var (
-	ErrUsernameTaken       = errors.New("username already taken")
-	ErrInvalidCredentials  = errors.New("invalid username or password")
-	ErrInvalidRefreshToken = errors.New("invalid or expired refresh token")
-	ErrUserNotFound        = errors.New("user not found")
-	ErrInvalidRecoveryKey  = errors.New("invalid username or recovery key")
-	ErrNothingToChange     = errors.New("new_username or new_password is required")
-	ErrInvalidPassword     = errors.New("invalid password")
+	ErrUsernameTaken            = errors.New("username already taken")
+	ErrInvalidCredentials       = errors.New("invalid username or password")
+	ErrInvalidRefreshToken      = errors.New("invalid or expired refresh token")
+	ErrUserNotFound             = errors.New("user not found")
+	ErrInvalidRecoveryKey       = errors.New("invalid username or recovery key")
+	ErrNothingToChange          = errors.New("new_username or new_password is required")
+	ErrInvalidPassword          = errors.New("invalid password")
+	ErrInvalidSecurityAnswers   = errors.New("invalid security answers")
+	ErrInvalidSecurityQuestions = errors.New("exactly two distinct security questions with answers are required")
 )
 
 type UserService interface {
@@ -30,7 +32,10 @@ type UserService interface {
 	Refresh(ctx context.Context, refreshToken string) (*dto.AuthResponse, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.User, error)
 	Recover(ctx context.Context, req dto.RecoverRequest) (*models.User, int, error)
-	RegenerateRecoveryKeys(ctx context.Context, userID uuid.UUID, password string) ([]string, error)
+	RegenerateRecoveryKeys(ctx context.Context, userID uuid.UUID, password string, answers []dto.SecurityAnswerInput) ([]string, error)
+	ListSecurityQuestionCatalog() []dto.SecurityQuestionDTO
+	ListUserSecurityQuestions(ctx context.Context, username string) ([]dto.SecurityQuestionDTO, error)
+	ListMySecurityQuestions(ctx context.Context, userID uuid.UUID) ([]dto.SecurityQuestionDTO, error)
 }
 
 type userService struct {
@@ -59,12 +64,17 @@ func (s *userService) Register(ctx context.Context, req dto.RegisterRequest) (*m
 		return nil, nil, err
 	}
 
+	securityAnswers, err := buildSecurityAnswers(req.SecurityAnswers, true)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	user := &models.User{
 		Username:     username,
 		PasswordHash: hash,
 		Role:         models.RoleUser,
 	}
-	if err := s.repo.Create(ctx, user, hashes); err != nil {
+	if err := s.repo.Create(ctx, user, hashes, securityAnswers); err != nil {
 		if errors.Is(err, repositories.ErrUsernameTaken) {
 			return nil, nil, ErrUsernameTaken
 		}
@@ -133,6 +143,10 @@ func (s *userService) Recover(ctx context.Context, req dto.RecoverRequest) (*mod
 		return nil, 0, err
 	}
 
+	if err := s.verifySecurityAnswers(ctx, user.ID, req.SecurityAnswers); err != nil {
+		return nil, 0, err
+	}
+
 	var update repositories.CredentialsUpdate
 	if newUsername != "" && newUsername != user.Username {
 		if err := s.ensureUsernameFree(ctx, newUsername); err != nil {
@@ -168,7 +182,7 @@ func (s *userService) Recover(ctx context.Context, req dto.RecoverRequest) (*mod
 	return updated, remaining, nil
 }
 
-func (s *userService) RegenerateRecoveryKeys(ctx context.Context, userID uuid.UUID, password string) ([]string, error) {
+func (s *userService) RegenerateRecoveryKeys(ctx context.Context, userID uuid.UUID, password string, answers []dto.SecurityAnswerInput) ([]string, error) {
 	user, err := s.repo.FindByID(ctx, userID)
 	if errors.Is(err, repositories.ErrUserNotFound) {
 		return nil, ErrUserNotFound
@@ -181,6 +195,10 @@ func (s *userService) RegenerateRecoveryKeys(ctx context.Context, userID uuid.UU
 		return nil, ErrInvalidPassword
 	}
 
+	if err := s.verifySecurityAnswers(ctx, user.ID, answers); err != nil {
+		return nil, err
+	}
+
 	keys, hashes, err := newRecoveryKeys()
 	if err != nil {
 		return nil, err
@@ -189,6 +207,68 @@ func (s *userService) RegenerateRecoveryKeys(ctx context.Context, userID uuid.UU
 		return nil, err
 	}
 	return keys, nil
+}
+
+func (s *userService) ListSecurityQuestionCatalog() []dto.SecurityQuestionDTO {
+	out := make([]dto.SecurityQuestionDTO, len(utils.SecurityQuestionCatalog))
+	for i, q := range utils.SecurityQuestionCatalog {
+		out[i] = dto.SecurityQuestionDTO{ID: q.ID, Text: q.Text}
+	}
+	return out
+}
+
+func (s *userService) ListUserSecurityQuestions(ctx context.Context, username string) ([]dto.SecurityQuestionDTO, error) {
+	user, err := s.repo.FindByUsername(ctx, strings.TrimSpace(username))
+	if errors.Is(err, repositories.ErrUserNotFound) {
+		return []dto.SecurityQuestionDTO{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.questionsForUser(ctx, user.ID)
+}
+
+func (s *userService) ListMySecurityQuestions(ctx context.Context, userID uuid.UUID) ([]dto.SecurityQuestionDTO, error) {
+	return s.questionsForUser(ctx, userID)
+}
+
+func (s *userService) questionsForUser(ctx context.Context, userID uuid.UUID) ([]dto.SecurityQuestionDTO, error) {
+	stored, err := s.repo.ListSecurityAnswers(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dto.SecurityQuestionDTO, 0, len(stored))
+	for _, a := range stored {
+		text, ok := utils.SecurityQuestionText(a.QuestionID)
+		if !ok {
+			continue
+		}
+		out = append(out, dto.SecurityQuestionDTO{ID: a.QuestionID, Text: text})
+	}
+	return out, nil
+}
+
+func (s *userService) verifySecurityAnswers(ctx context.Context, userID uuid.UUID, inputs []dto.SecurityAnswerInput) error {
+	stored, err := s.repo.ListSecurityAnswers(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if len(stored) == 0 {
+		return nil
+	}
+
+	byID := make(map[string]string, len(inputs))
+	for _, in := range inputs {
+		byID[strings.TrimSpace(in.QuestionID)] = in.Answer
+	}
+
+	for _, a := range stored {
+		answer, ok := byID[a.QuestionID]
+		if !ok || !utils.CheckPasswordHash(utils.NormalizeSecurityAnswer(answer), a.AnswerHash) {
+			return ErrInvalidSecurityAnswers
+		}
+	}
+	return nil
 }
 
 func (s *userService) ensureUsernameFree(ctx context.Context, username string) error {
@@ -226,4 +306,39 @@ func newRecoveryKeys() ([]string, []string, error) {
 		hashes[i] = utils.HashRecoveryKey(key)
 	}
 	return keys, hashes, nil
+}
+
+func buildSecurityAnswers(inputs []dto.SecurityAnswerInput, optionalEmpty bool) ([]models.UserSecurityAnswer, error) {
+	if len(inputs) == 0 {
+		if optionalEmpty {
+			return nil, nil
+		}
+		return nil, ErrInvalidSecurityQuestions
+	}
+	if len(inputs) != utils.RequiredSecurityQuestionCount {
+		return nil, ErrInvalidSecurityQuestions
+	}
+
+	seen := map[string]bool{}
+	out := make([]models.UserSecurityAnswer, 0, len(inputs))
+	for _, in := range inputs {
+		id := strings.TrimSpace(in.QuestionID)
+		if !utils.IsKnownSecurityQuestion(id) || seen[id] {
+			return nil, ErrInvalidSecurityQuestions
+		}
+		normalized := utils.NormalizeSecurityAnswer(in.Answer)
+		if len(normalized) < 2 {
+			return nil, ErrInvalidSecurityQuestions
+		}
+		hash, err := utils.HashPassword(normalized)
+		if err != nil {
+			return nil, err
+		}
+		seen[id] = true
+		out = append(out, models.UserSecurityAnswer{
+			QuestionID: id,
+			AnswerHash: hash,
+		})
+	}
+	return out, nil
 }

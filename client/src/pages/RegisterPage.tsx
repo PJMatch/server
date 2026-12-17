@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import { fetchSecurityQuestionCatalog, type SecurityQuestion } from '../services/securityQuestions';
+import SecurityQuestionsFields, { type SecurityQuestionChoice } from '../components/auth/SecurityQuestionsFields';
 import { Button, Card, Input } from '../components/ui';
 
 export default function RegisterPage() {
@@ -12,12 +14,24 @@ export default function RegisterPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [catalog, setCatalog] = useState<SecurityQuestion[]>([]);
+  const [securityChoices, setSecurityChoices] = useState<SecurityQuestionChoice[]>([
+    { questionId: '', answer: '' },
+    { questionId: '', answer: '' },
+  ]);
 
   const [usernameError, setUsernameError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
+  const [securityErrors, setSecurityErrors] = useState<string[]>([]);
   const [generalError, setGeneralError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    fetchSecurityQuestionCatalog()
+      .then(setCatalog)
+      .catch(() => setCatalog([]));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,6 +60,25 @@ export default function RegisterPage() {
       setConfirmPasswordError('');
     }
 
+    const nextSecurityErrors = ['', '', '', ''];
+    const seen = new Set<string>();
+    securityChoices.forEach((choice, index) => {
+      if (!choice.questionId) {
+        nextSecurityErrors[index] = 'Wybierz pytanie.';
+        valid = false;
+      } else if (seen.has(choice.questionId)) {
+        nextSecurityErrors[index] = 'Wybierz dwa różne pytania.';
+        valid = false;
+      } else {
+        seen.add(choice.questionId);
+      }
+      if (choice.answer.trim().length < 2) {
+        nextSecurityErrors[index + 2] = 'Odpowiedź musi mieć min. 2 znaki.';
+        valid = false;
+      }
+    });
+    setSecurityErrors(nextSecurityErrors);
+
     if (!valid) return;
 
     setIsLoading(true);
@@ -54,6 +87,10 @@ export default function RegisterPage() {
       const registerResponse = await api.post<{ recovery_keys: string[] }>('/auth/register', {
         username: trimmedUsername,
         password,
+        security_answers: securityChoices.map((choice) => ({
+          question_id: choice.questionId,
+          answer: choice.answer.trim(),
+        })),
       });
 
       // 2. Automatically log in to retrieve JWT tokens and establish session
@@ -153,6 +190,17 @@ export default function RegisterPage() {
                 <path fillRule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z" clipRule="evenodd" />
               </svg>
             }
+          />
+
+          <p className="text-sm font-bold text-blue-900/70 pt-2">
+            Wybierz 2 pytania bezpieczeństwa — będą wymagane przy odzyskiwaniu konta i regeneracji kluczy.
+          </p>
+          <SecurityQuestionsFields
+            mode="select"
+            catalog={catalog}
+            values={securityChoices}
+            onChange={setSecurityChoices}
+            errors={securityErrors}
           />
 
           <Button type="submit" fullWidth size="lg" className="mt-2" disabled={isLoading}>

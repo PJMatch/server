@@ -1,5 +1,6 @@
 import axios from 'axios';
 import api from './api';
+import type { SecurityAnswerInput } from './securityQuestions';
 
 const publicApi = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api/v1',
@@ -13,6 +14,7 @@ export interface RecoverAccountRequest {
   recovery_key: string;
   new_username?: string;
   new_password?: string;
+  security_answers?: SecurityAnswerInput[];
 }
 
 export interface RecoverAccountResponse {
@@ -25,7 +27,10 @@ export async function recoverAccount(request: RecoverAccountRequest) {
   return response.data;
 }
 
-export async function regenerateRecoveryKeys(password: string) {
-  const response = await api.post<{ recovery_keys: string[] }>('/auth/recovery-keys', { password });
+export async function regenerateRecoveryKeys(password: string, securityAnswers: SecurityAnswerInput[] = []) {
+  const response = await api.post<{ recovery_keys: string[] }>('/auth/recovery-keys', {
+    password,
+    security_answers: securityAnswers,
+  });
   return response.data.recovery_keys;
 }

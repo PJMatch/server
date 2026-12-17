@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { regenerateRecoveryKeys } from '../services/recoveryService';
+import { fetchMySecurityQuestions, type SecurityQuestion } from '../services/securityQuestions';
+import SecurityQuestionsFields, { type SecurityQuestionChoice } from '../components/auth/SecurityQuestionsFields';
 import { Button, Card, Input } from '../components/ui';
 import RecoveryKeysPanel from '../components/auth/RecoveryKeysPanel';
 
@@ -16,29 +18,63 @@ export default function RecoveryKeysPage() {
 
   const [keys, setKeys] = useState<string[] | null>(isAfterRegistration ? initialKeys : null);
   const [password, setPassword] = useState('');
+  const [questions, setQuestions] = useState<SecurityQuestion[]>([]);
+  const [answers, setAnswers] = useState<SecurityQuestionChoice[]>([]);
   const [passwordError, setPasswordError] = useState('');
+  const [answerErrors, setAnswerErrors] = useState<string[]>([]);
   const [generalError, setGeneralError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    if (isAfterRegistration) return;
+    fetchMySecurityQuestions()
+      .then((loaded) => {
+        setQuestions(loaded);
+        setAnswers(loaded.map((q) => ({ questionId: q.id, answer: '' })));
+      })
+      .catch(() => {
+        setQuestions([]);
+        setAnswers([]);
+      });
+  }, [isAfterRegistration]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setGeneralError('');
+    let valid = true;
 
     if (!password) {
       setPasswordError('Hasło jest wymagane.');
-      return;
+      valid = false;
+    } else {
+      setPasswordError('');
     }
-    setPasswordError('');
+
+    const nextAnswerErrors = questions.map((_, index) => {
+      if ((answers[index]?.answer ?? '').trim().length < 2) {
+        valid = false;
+        return 'Odpowiedź jest wymagana.';
+      }
+      return '';
+    });
+    setAnswerErrors(nextAnswerErrors);
+
+    if (!valid) return;
 
     setIsLoading(true);
     try {
-      const newKeys = await regenerateRecoveryKeys(password);
+      const securityAnswers = answers.map((item, index) => ({
+        question_id: questions[index].id,
+        answer: item.answer.trim(),
+      }));
+      const newKeys = await regenerateRecoveryKeys(password, securityAnswers);
       setPassword('');
+      setAnswers(questions.map((q) => ({ questionId: q.id, answer: '' })));
       setKeys(newKeys);
     } catch (err: unknown) {
       if (axios.isAxiosError(err)) {
         if (err.response?.status === 403) {
-          setPasswordError('Niepoprawne hasło.');
+          setGeneralError('Niepoprawne hasło lub odpowiedzi na pytania bezpieczeństwa.');
         } else if (err.response?.status === 429) {
           setGeneralError('Zbyt wiele prób. Odczekaj chwilę i spróbuj ponownie.');
         } else if (err.response?.status === 401) {
@@ -82,7 +118,8 @@ export default function RecoveryKeysPage() {
         ) : (
           <>
             <p className="text-center text-sm font-medium text-blue-900/60 mb-6">
-              Wygenerowanie nowych kluczy unieważni wszystkie poprzednie. Potwierdź hasłem.
+              Wygenerowanie nowych kluczy unieważni wszystkie poprzednie. Potwierdź hasłem
+              {questions.length > 0 ? ' i odpowiedziami na pytania bezpieczeństwa' : ''}.
             </p>
 
             {generalError && (
@@ -100,6 +137,15 @@ export default function RecoveryKeysPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 error={passwordError}
               />
+              {questions.length > 0 && (
+                <SecurityQuestionsFields
+                  mode="answer"
+                  questions={questions}
+                  values={answers}
+                  onChange={setAnswers}
+                  errors={answerErrors}
+                />
+              )}
               <Button type="submit" fullWidth size="lg" disabled={isLoading}>
                 {isLoading ? 'Generowanie...' : 'Wygeneruj nowe klucze'}
               </Button>

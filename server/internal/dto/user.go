@@ -8,9 +8,15 @@ import (
 	"github.com/PJMatch/server/internal/models"
 )
 
+type SecurityAnswerInput struct {
+	QuestionID string `json:"question_id" binding:"required"`
+	Answer     string `json:"answer" binding:"required,min=2,max=100"`
+}
+
 type RegisterRequest struct {
-	Username string `json:"username" binding:"required,min=3,max=50"`
-	Password string `json:"password" binding:"required,min=8,max=72"`
+	Username         string                `json:"username" binding:"required,min=3,max=50"`
+	Password         string                `json:"password" binding:"required,min=8,max=72"`
+	SecurityAnswers  []SecurityAnswerInput `json:"security_answers"`
 }
 
 type LoginRequest struct {
@@ -23,14 +29,25 @@ type RefreshTokenRequest struct {
 }
 
 type RecoverRequest struct {
-	Username    string `json:"username" binding:"required"`
-	RecoveryKey string `json:"recovery_key" binding:"required"`
-	NewUsername string `json:"new_username" binding:"omitempty,min=3,max=50"`
-	NewPassword string `json:"new_password" binding:"omitempty,min=8,max=72"`
+	Username        string                `json:"username" binding:"required"`
+	RecoveryKey     string                `json:"recovery_key" binding:"required"`
+	NewUsername     string                `json:"new_username" binding:"omitempty,min=3,max=50"`
+	NewPassword     string                `json:"new_password" binding:"omitempty,min=8,max=72"`
+	SecurityAnswers []SecurityAnswerInput `json:"security_answers"`
 }
 
 type RegenerateRecoveryKeysRequest struct {
-	Password string `json:"password" binding:"required"`
+	Password        string                `json:"password" binding:"required"`
+	SecurityAnswers []SecurityAnswerInput `json:"security_answers"`
+}
+
+type SecurityQuestionDTO struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type SecurityQuestionsResponse struct {
+	Questions []SecurityQuestionDTO `json:"questions"`
 }
 
 type RegisterResponse struct {

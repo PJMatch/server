@@ -172,7 +172,7 @@ func (a *App) setupRoutes() {
 	progressRepo := repositories.NewProgressRepository(a.DB)
 	storage := services.NewStorageService(a.storageDir)
 
-	handlers.NewSignHandler(services.NewSignService(signRepo)).RegisterRoutes(api)
+	handlers.NewSignHandler(services.NewSignService(signRepo, a.videosDir)).RegisterRoutes(api)
 	handlers.NewSentenceHandler(services.NewSentenceService(repositories.NewSentenceRepository(a.DB))).RegisterRoutes(api)
 	handlers.NewSkeletonHandler(services.NewSkeletonService(skeletonRepo, signRepo, storage)).RegisterRoutes(api, requireAuth)
 	handlers.NewProgressHandler(services.NewProgressService(progressRepo, signRepo)).RegisterRoutes(api, requireAuth)
